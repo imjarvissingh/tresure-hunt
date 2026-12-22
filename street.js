@@ -1,14 +1,9 @@
 import * as T from 'three'
-import city from './city.json'
+import {buildings,roads,shore,bank,elevation,inside,shrines,ghats,landing,toLatLng,RISE,LIMIT} from './geo.js'
+import {addLandmarks,addLife} from './scenery.js'
 
-const {buildings,roads,shore}=city
-function bank(z){
- const i=Math.max(0,Math.min(shore.length-2,Math.floor((z+1900)/5)))
- return shore[i][0]+(shore[i+1][0]-shore[i][0])*(z-shore[i][1])/5
-}
-function elevation(x,z){
- return Math.min(0,Math.floor((bank(z)-x-11)*2)*.17)
-}
+const WATER=-6.1
+export const floors=i=>2+(i*71%5)
 function texture(type){
  const canvas=document.createElement('canvas')
  canvas.width=canvas.height=256
@@ -34,12 +29,22 @@ function texture(type){
   }
  }
  for(let i=0;i<16000;i++)rect('rgba(62,36,20,.09)',Math.random()*256,Math.random()*256,2,3)
+ return repeat(canvas)
+}
+function repeat(canvas){
  const t=new T.CanvasTexture(canvas)
  t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace
  return t
 }
+// A 4 by 4 block of window bays, a few of them lit after dark.
+function lamps(){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=256
+ const c=canvas.getContext('2d');c.fillStyle='#000';c.fillRect(0,0,256,256)
+ for(const [x,y,color] of [[0,1,'#ffb35c'],[2,0,'#ff9f45'],[3,2,'#ffd08a'],[1,3,'#ffb35c'],[2,2,'#ffc77a']]){const u=x*64,v=y*64;c.fillStyle=color;c.fillRect(u+19,v+21,26,30);c.beginPath();c.arc(u+32,v+21,13,Math.PI,2*Math.PI);c.fill();c.fillStyle='#2a1608';for(let k=1;k<4;k++)c.fillRect(u+18+k*7,v+8,1.5,43)}
+ const t=repeat(canvas);t.repeat.set(.25,.25);return t
+}
 // Batch nearby surfaces so each material needs only one draw call.
-function batch(scene,map){
+function batch(scene,map,glow,power=0){
  const vertices=[],colors=[],uv=[],indices=[]
  function face(points,color,w=1,h=1){
   const start=vertices.length/3
@@ -53,24 +58,24 @@ function batch(scene,map){
   for(const [name,a,n] of [['position',vertices,3],['color',colors,3],['uv',uv,2]])
    g.setAttribute(name,new T.Float32BufferAttribute(a,n))
   g.setIndex(indices);g.computeVertexNormals()
-  scene.add(new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map})))
+  scene.add(new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map,...(glow&&{emissive:0xffffff,emissiveMap:glow,emissiveIntensity:power})})))
  }
  return {face,finish}
 }
 const palette=[0xe7af76,0xce7857,0xffde99,0xe8bd99,0xdeb178,0xf2d0a5,0x93c8c1,0xc88870]
-function build(scene,x,z,wall,stone){
- const plain=batch(scene,null),houses=batch(scene,wall),tiles=batch(scene,stone)
- const nearby=[]
+function build(scene,x,z,wall,stone,glow,power){
+ const plain=batch(scene,null),houses=batch(scene,wall,glow,power),tiles=batch(scene,stone)
+ const nearby=shrines.filter(s=>s.ring&&Math.hypot(s.x-x,s.z-z)<300).map(s=>s.ring)
  buildings.forEach((ring,i)=>{
   if(Math.hypot(ring[0][0]-x,ring[0][1]-z)>245)return
   nearby.push(ring)
-  const floors=2+(i*71%5),h=floors*3.15
+  const count=floors(i),h=count*3.15
   const roof=ring.map(([a,b])=>[a,h,b])
   const triangles=T.ShapeUtils.triangulateShape(ring.map(p=>new T.Vector2(...p)),[])
   for(const [a,b,c] of triangles)plain.face([roof[a],roof[b],roof[c],roof[c]],0xc69578)
   ring.forEach(([a,b],j)=>{
    const k=(j+1)%ring.length,[u,v]=ring[k]
-   houses.face([[a,0,b],[u,0,v],roof[k],roof[j]],palette[i%8],Math.max(1,Math.round(Math.hypot(a-u,b-v)/3)),floors)
+   houses.face([[a,0,b],[u,0,v],roof[k],roof[j]],palette[i%8],Math.max(1,Math.round(Math.hypot(a-u,b-v)/3)),count)
    plain.face([roof[j],roof[k],[u,h+.46,v],[a,h+.46,b]],0xffd49f)
   })
  })
@@ -88,23 +93,15 @@ function build(scene,x,z,wall,stone){
   if(Math.abs(b-z)>380)continue
   tiles.face([[0,0,b],[a-11,0,b],[u-11,0,v],[0,0,v]],0xe0ba94,Math.round(a/5),1)
   for(let j=0;j<22;j++){
-   const d=11-j*.5,h=-j*.17,c=j%6===0?0xc17654:0xe4b38a
-   plain.face([[a-d,h,b],[u-d,h,v],[u-d,h-.17,v],[a-d,h-.17,b]],0x96543d)
-   tiles.face([[a-d,h-.17,b],[a-d+.5,h-.17,b],[u-d+.5,h-.17,v],[u-d,h-.17,v]],c,.1,1)
+   const d=11-j*.5,h=-j*RISE,c=j%6===0?0xc17654:0xe4b38a
+   plain.face([[a-d,h,b],[u-d,h,v],[u-d,h-RISE,v],[a-d,h-RISE,b]],j%6===5?0xf0d9b8:j%2?0xb87a58:0x9c5f45)
+   tiles.face([[a-d,h-RISE,b],[a-d+.5,h-RISE,b],[u-d+.5,h-RISE,v],[u-d,h-RISE,v]],c,.1,1)
   }
  }
  for(const part of [plain,houses,tiles])part.finish()
  return nearby
 }
-function inside(x,z,ring){
- let hit=false
- for(let i=0,j=ring.length-1;i<ring.length;j=i++){
-  const [a,b]=ring[i],[c,d]=ring[j]
-  if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)hit=!hit
- }
- return hit
-}
-function label(text){
+export function label(text){
  const c=document.createElement('canvas');c.width=768;c.height=112
  const ctx=c.getContext('2d')
  ctx.fillStyle='#092d30';ctx.fillRect(0,0,768,112)
@@ -113,47 +110,60 @@ function label(text){
  const s=new T.Sprite(new T.SpriteMaterial({map}));s.scale.set(6,.875,1)
  return s
 }
-export function createStreet(places,search,exit){
+// Height of the sun over Varanasi in degrees, from the real clock.
+export function sunHeight(ms=Date.now()){
+ const d=new Date(ms),day=(ms-Date.UTC(d.getUTCFullYear(),0,0))/864e5,rad=Math.PI/180
+ const tilt=-23.44*Math.cos(2*Math.PI*(day+10)/365.25)*rad,hour=(d.getUTCHours()+d.getUTCMinutes()/60+83/15-12)*15*rad
+ return {height:Math.asin(Math.sin(25.3*rad)*Math.sin(tilt)+Math.cos(25.3*rad)*Math.cos(tilt)*Math.cos(hour))/rad,east:Math.sin(hour)<0}
+}
+const LIGHT={morning:{height:7,east:true},day:{height:48,east:true},evening:{height:-1,east:false},night:{height:-25,east:false}}
+export function createStreet(search,exit){
  const el=document.querySelector('#world'),canvas=el.querySelector('canvas')
  const renderer=new T.WebGLRenderer({canvas,antialias:false})
  renderer.setPixelRatio(Math.min(1.35,devicePixelRatio))
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(69,1,.055,600)
  camera.rotation.order='YXZ'
- scene.background=new T.Color(0xffe4be)
- scene.fog=new T.FogExp2(0xffe2bf,.009)
- scene.add(new T.HemisphereLight(0xfff5ef,0xffd3a9,1.85))
+ scene.fog=new T.FogExp2(0xffe2bf,.0075)
+ const ambient=new T.HemisphereLight(0xfff5ef,0xffd3a9,1.85);scene.add(ambient)
  const sun=new T.DirectionalLight(0xffe4be,2.05)
- sun.position.set(80,65,20);scene.add(sun)
- const wall=texture('wall'),stone=texture('stone')
+ scene.add(sun)
+ const wall=texture('wall'),stone=texture('stone'),glow=lamps()
  const river=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.MeshBasicMaterial({color:0x528883}))
- river.rotation.x=-Math.PI/2;river.position.set(1400,-3.54,0);scene.add(river)
+ river.rotation.x=-Math.PI/2;river.position.set(1400,WATER,0);scene.add(river)
  const ripples=new T.Mesh(new T.PlaneGeometry(4000,4000),new T.ShaderMaterial({
-  uniforms:{time:{value:0}},transparent:true,
+  uniforms:{time:{value:0},tint:{value:new T.Color()}},transparent:true,
   vertexShader:'varying vec3 pos;void main(){pos=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}',
-  fragmentShader:`varying vec3 pos;uniform float time;
+  fragmentShader:`varying vec3 pos;uniform float time;uniform vec3 tint;
    void main(){
     vec2 p=pos.xz;
     float wave=sin(p.x*3.+sin(p.y*3.+time)+time)*sin(p.y*11.+sin(p.x*5.-time));
     float light=smoothstep(.68,.96,wave);
-    gl_FragColor=vec4(.99,.91,.72,light*.6*(1.-smoothstep(10.,75.,distance(cameraPosition,pos))));
+    gl_FragColor=vec4(tint,light*.6*(1.-smoothstep(10.,75.,distance(cameraPosition,pos))));
+    #include <colorspace_fragment>
    }`
  }))
- ripples.rotation.x=-Math.PI/2;ripples.position.set(1400,-3.52,0);scene.add(ripples)
+ ripples.rotation.x=-Math.PI/2;ripples.position.set(1400,WATER+.02,0);scene.add(ripples)
+ const skyLook={low:{value:new T.Color()},high:{value:new T.Color()},sun:{value:new T.Vector3()},disc:{value:new T.Color()},night:{value:0}}
  const sky=new T.Mesh(new T.SphereGeometry(450,32,24),new T.ShaderMaterial({
-  side:T.BackSide,vertexShader:'varying float h;void main(){h=position.y/450.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'varying float h;void main(){gl_FragColor=vec4(mix(vec3(1.,.89,.75),vec3(.36,.69,.87),smoothstep(.0,.5,h)),1.);}'
+  side:T.BackSide,depthWrite:false,uniforms:skyLook,vertexShader:'varying vec3 d;void main(){d=position/450.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`varying vec3 d;uniform vec3 low,high,sun,disc;uniform float night;
+   float star(vec3 p){vec3 c=floor(p*150.);return step(.9988,fract(sin(dot(c,vec3(12.9,78.2,37.7)))*43758.5));}
+   void main(){vec3 n=normalize(d);float s=max(0.,dot(n,sun));
+    vec3 c=mix(low,high,smoothstep(0.,.5,n.y))+disc*(pow(s,900.)*1.6+pow(s,14.)*.28);
+    gl_FragColor=vec4(c+star(n)*night*.8*smoothstep(.03,.3,n.y),1.);
+    #include <colorspace_fragment>
+   }`
  }))
  scene.add(sky)
  function mesh(parent,geometry,color,x,y,z){
   const m=new T.Mesh(geometry,new T.MeshLambertMaterial({color}))
   m.position.set(x,y,z);parent.add(m);return m
  }
- const markers=places.map(([name,lat])=>{
-  const z=(25.3-lat)*110780,x=bank(z)-13
-  const sign=label(name+' Ghat');sign.position.set(x,3.7,z);scene.add(sign)
-  const seal=mesh(scene,new T.OctahedronGeometry(.45),0xffb425,x,1.4,z)
-  seal.material.emissive.setHex(0x9a5100)
-  // Decorative sandstone pavilion beside each landing.
+ ghats.forEach(([name],i)=>{
+  const [x,z]=landing(i)
+  const sign=label(name+' Ghat');sign.position.set(x-3,4.2,z);scene.add(sign)
+  if(i%3)return
+  // Decorative sandstone pavilion beside some landings.
   const kiosk=new T.Group()
   kiosk.position.set(bank(z-8)-18,0,z-8)
   for(const a of [-1.3,1.3])for(const b of [-1.3,1.3]){
@@ -165,14 +175,20 @@ export function createStreet(places,search,exit){
   mesh(kiosk,new T.SphereGeometry(1.56,16,10,0,Math.PI*2,0,Math.PI/2),0xc97445,0,3.2,0)
   mesh(kiosk,new T.CylinderGeometry(.04,.3,1.1),0xffb244,0,5,0)
   scene.add(kiosk)
-  seal.userData.ring=mesh(scene,new T.TorusGeometry(.72,.045,8,36),0xffb425,x,1.4,z)
-  return seal
  })
+ const temples=addLandmarks(scene,floors),life=addLife(scene,WATER)
+ // Appears in front of the player when a hiding place is found.
+ const chest=new T.Group();chest.visible=false;scene.add(chest)
+ mesh(chest,new T.BoxGeometry(.8,.45,.5),0x7a4a21,0,.22,0);mesh(chest,new T.CylinderGeometry(.25,.25,.8,12,1,false,0,Math.PI),0x8d5a2b,0,.45,0).rotation.set(0,0,Math.PI/2)
+ for(const x of [-.28,.28])mesh(chest,new T.BoxGeometry(.07,.52,.54),0xe9b53d,x,.24,0)
+ const beam=new T.Mesh(new T.CylinderGeometry(.12,.3,14,20,1,true),new T.MeshBasicMaterial({color:0xffd166,transparent:true,opacity:.22,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending}))
+ beam.position.y=7;chest.add(beam)
+ let chestUntil=0
  // Moored river boats and pennants along the ghats.
  const boats=[]
  for(let z=-1880;z<1390;z+=19){
   const boat=new T.Group()
-  boat.position.set(bank(z)+5+Math.abs(z%13),-3.5,z)
+  boat.position.set(bank(z)+5+Math.abs(z%13),WATER+.04,z)
   boat.rotation.y=Math.sin(z)*.8
   const hull=mesh(boat,new T.SphereGeometry(1,12,8,0,Math.PI*2,Math.PI/2,Math.PI/2),0x773920,0,.45,0)
   hull.scale.set(1,.75,4);hull.material.side=T.DoubleSide
@@ -183,16 +199,33 @@ export function createStreet(places,search,exit){
   mesh(scene,new T.CylinderGeometry(.045,.06,5),0x6b4433,bank(z)-10,2.25,z)
   mesh(scene,new T.BoxGeometry(.04,.68,1.25),0xf35a12,bank(z)-10,4.32,z+.63)
  }
- let group,nearby,origin,active=false,yaw=0,pitch=0,last=0,nearest=0
+ let group,nearby,origin,active=false,yaw=0,pitch=0,last=0,mode='real',night=0,lightAt=-1e9,whereAt=0
  const p=camera.position,keys=new Set(),move={x:0,y:0}
- const collect=document.querySelector('#collect')
+ const collect=document.querySelector('#collect'),where=document.querySelector('#where')
+ const mix=(a,b,t)=>new T.Color(a).lerp(new T.Color(b),t),ramp=T.MathUtils.smoothstep
+ function light(){
+  const {height,east}=LIGHT[mode]||sunHeight(),day=ramp(height,-7,14),glowing=ramp(height,-12,0)*(1-ramp(height,6,24)),was=night
+  night=1-ramp(height,-7,5)
+  const a=Math.max(-.05,height*Math.PI/180),side=east?1:-1
+  skyLook.sun.value.set(Math.cos(a)*side,Math.sin(a),.35).normalize();sun.position.copy(skyLook.sun.value).multiplyScalar(100)
+  sun.color.copy(mix(0xffa060,0xfff0d4,ramp(height,2,28)));sun.intensity=2.1*ramp(height,-2,9)
+  ambient.color.copy(mix(0x8fa6d8,0xfff5ef,day));ambient.groundColor.copy(mix(0x5b4a4a,0xffd3a9,day));ambient.intensity=.75+1.1*day
+  skyLook.low.value.copy(mix(0x1b2747,0xdfe6e4,day)).lerp(new T.Color(0xffbe8a),glowing*.8)
+  skyLook.high.value.copy(mix(0x0a1230,0x5a9fd0,day)).lerp(new T.Color(0x6a6fa5),glowing*.45)
+  skyLook.disc.value.copy(mix(0xff8a3c,0xfff3d0,ramp(height,2,28))).multiplyScalar(ramp(height,-9,2));skyLook.night.value=night
+  scene.fog.color.copy(skyLook.low.value)
+  river.material.color.copy(mix(0x101f33,0x4d8078,day)).lerp(new T.Color(0xb9785a),glowing*.35)
+  ripples.material.uniforms.tint.value.copy(mix(0x7f95c4,0xfff0cc,day)).lerp(new T.Color(0xffb277),glowing*.6)
+  life.night(night,mode)
+  if(group&&Math.abs(was-night)>.02)refresh()
+ }
  function refresh(){
   if(group){
    group.children.forEach(m=>{m.geometry.dispose();m.material.dispose()})
    scene.remove(group)
   }
   group=new T.Group();scene.add(group);origin=p.clone()
-  nearby=build(group,p.x,p.z,wall,stone)
+  nearby=build(group,p.x,p.z,wall,stone,glow,night*.9)
  }
  function resize(){
   renderer.setSize(innerWidth,innerHeight,false)
@@ -201,7 +234,7 @@ export function createStreet(places,search,exit){
  addEventListener('resize',resize)
  function walk(dx,dz){
   const x=p.x+dx,z=p.z+dz
-  if(x<10||z< -1870||z>1370||x>bank(z)-1||nearby.some(r=>inside(x,z,r)))return
+  if(x<LIMIT.west||z<LIMIT.north||z>LIMIT.south||x>bank(z)-1||nearby.some(r=>inside(x,z,r)))return
   p.x=x;p.z=z
  }
  function frame(t){
@@ -216,32 +249,32 @@ export function createStreet(places,search,exit){
   walk(0,(-forward*Math.cos(yaw)-right*Math.sin(yaw))*speed)
   p.y=1.68+elevation(p.x,p.z)
   camera.rotation.set(pitch,yaw,0,'YXZ');sky.position.copy(p)
-  if(p.distanceTo(origin)>55)refresh()
-  let distance=Infinity
-  markers.forEach((m,i)=>{
-   m.rotation.y=t*.002;m.position.y=1.4+Math.sin(t*.003)*.15
-   if(!m.visible)return
-   const d=Math.hypot(m.position.x-p.x,m.position.z-p.z)
-   if(d<distance){nearest=i;distance=d}
-  })
-  for(const b of boats){b.visible=Math.abs(b.position.z-p.z)<200;b.position.y=-3.53+.07*Math.sin(t*.002+b.position.z)}
-  collect.disabled=distance>3
-  collect.hidden=!Number.isFinite(distance)
-  collect.textContent=distance>3?places[nearest][0]+' · '+Math.ceil(distance)+' m':'Search '+places[nearest][0]+' Ghat'
+  if(t-lightAt>20000){lightAt=t;light()}
+  if(Math.hypot(p.x-origin.x,p.z-origin.z)>55)refresh()
+  temples(p);life.move(t)
+  if(chest.visible){chest.rotation.y=t*.0008;if(t>chestUntil)chest.visible=false}
+  if(t-whereAt>250){whereAt=t;where.textContent=nearestName()}
+  for(const b of boats){b.visible=Math.abs(b.position.z-p.z)<200;b.position.y=WATER+.01+.07*Math.sin(t*.002+b.position.z)}
   ripples.material.uniforms.time.value=t*.001
   renderer.render(scene,camera)
   requestAnimationFrame(frame)
  }
+ function nearestName(){
+  let best='',distance=1e9
+  const see=(name,x,z,bias)=>{const d=Math.hypot(x-p.x,z-p.z)*bias;if(d<distance){distance=d;best=name+(d/bias>12?' · '+Math.round(d/bias)+' m':'')}}
+  ghats.forEach(([name],i)=>see(name+' Ghat',...landing(i),1));shrines.forEach(s=>see(s.name,s.x,s.z,1.3))
+  return best
+ }
  function reset(){keys.clear();move.x=move.y=0}
  addEventListener('blur',reset)
  addEventListener('keydown',e=>{
-  if(!active)return
+  if(!active||e.target.closest?.('input,textarea,dialog'))return
   if(e.code==='Escape')exit()
   else if(e.code==='KeyE')collect.click()
   else keys.add(e.code)
  })
  addEventListener('keyup',e=>keys.delete(e.code))
- collect.onclick=()=>search(nearest)
+ collect.onclick=()=>search(p.x,p.z)
  canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
  canvas.onpointermove=e=>{
   if(!canvas.hasPointerCapture(e.pointerId))return
@@ -258,17 +291,21 @@ export function createStreet(places,search,exit){
  pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))steer(e)}
  pad.onlostpointercapture=()=>{reset();pad.firstChild.style.transform=''}
  return {
-  progress(found,done){
-   markers.forEach((m,i)=>{m.visible=m.userData.ring.visible=!done&&!found.includes(i)})
-  },
   enter(i){
-   const target=markers[i].position
-   p.set(bank(target.z-17)-13,1.68,target.z-17)
-   yaw=Math.atan2(p.x-target.x,p.z-target.z);pitch=-.05
-   resize();refresh()
-   if(!active){active=true;requestAnimationFrame(frame)}
+   const [x,z]=landing(i),from=Math.max(LIMIT.north+2,z-15)
+   p.set(bank(from)-13,1.68,from)
+   yaw=Math.atan2(p.x-x,from-z);pitch=.02
+   this.resume()
   },
+  resume(){resize();lightAt=-1e9;light();refresh();if(!active){active=true;last=performance.now();requestAnimationFrame(frame)}},
   leave(){reset();active=false},
-  location(){return [25.3-p.z/110780,83+p.x/100650]}
+  light(m){if(m!==mode){mode=m;lightAt=-1e9}},
+  reveal(){
+   chest.position.set(p.x-Math.sin(yaw)*3.6,0,p.z-Math.cos(yaw)*3.6);chest.position.y=elevation(chest.position.x,chest.position.z)
+   chest.visible=true;chestUntil=performance.now()+9000
+  },
+  stats:()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),
+  look(x,z,to=0,tilt=0){p.set(x,1.68,z);yaw=to;pitch=tilt;refresh()},
+  location(){return toLatLng(p.x,p.z)}
  }
 }

@@ -1,17 +1,20 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kashi • The lost seals</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kashi • Treasure hunt</title><link rel="icon" href="data:,"></head>
 <body>
 <div id="map"></div>
 <div id="world" hidden><canvas></canvas>
-<div id="pad"><i></i></div><button id="collect" disabled>Walk to a seal</button>
+<div id="pad"><i></i></div><div id="where"></div><button id="collect" hidden>Search here</button>
 <aside>Microsoft Building Footprints · © OpenStreetMap contributors</aside>
 </div>
-<header><div class="brand"><strong>✧ Kashi</strong><small>VARANASI &nbsp; / &nbsp; INDIA</small></div>
-<div><button id="layer">Street map</button> <button id="mode">Walk 3D</button></div></header>
+<header><div class="brand"><strong>✧ <span id="site">Kashi</span></strong><small id="tagline"></small></div>
+<div class="tools"><button id="ranks" hidden>Leaderboard</button> <button id="account">Log in</button> <button id="layer">Street map</button> <button id="mode">Walk 3D</button></div></header>
 <nav><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="home" aria-label="Find boat">◎</button></nav>
-<section aria-live="polite">
+<section>
 <div class="row"><small id="stage"></small><span id="seals"></span></div>
-<h1></h1><p></p><div id="note"></div>
-<div class="row"><button id="hint">Reveal hint</button><button id="action">View ghats ↗</button></div>
+<h1></h1><p id="body"></p><ol id="hints"></ol>
+<form id="riddle" hidden><label for="answer"></label><div class="row"><input id="answer" maxlength="200" autocomplete="off" required><button>Answer</button></div></form>
+<div id="note" role="status" aria-live="polite"></div>
+<div class="row" id="actions"><button id="hint">Hint</button><button id="log">Journal</button><button id="action"></button></div>
 </section>
+<dialog id="dialog"><button class="close" aria-label="Close">×</button><div id="content"></div></dialog>
 <script type="module" src="/main.js"></script></body></html>
