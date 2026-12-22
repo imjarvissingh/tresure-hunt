@@ -26,7 +26,7 @@ function accept(state){
  online=true;data=state;skew=state.now-Date.now()
  if(!hunt()){const mine=data.events.filter(e=>e.me&&e.phase==='live'&&!e.me.finished);chosen=mine.length===1?mine[0].id:0}
  const w=hunt()?.me?.wait;waitUntil=w?Date.now()+w:0
- street?.light(data.settings.light);render()
+ street?.light(data.settings.light);street?.crowd(data.settings.crowd);render()
 }
 async function reload(){try{accept(await api('state'))}catch(e){online=false;say(e.message)}}
 let message='';function say(t){message=t;$('#note').textContent=t}
@@ -58,7 +58,7 @@ let street,walking=false
 function switchView(on,arrive){
  if(moving)return
  if(on){
-  try{const first=!street;street??=createStreet(search,()=>switchView(false));street.light(data.settings.light||'real');arrive||first?street.enter(current):street.resume()}
+  try{const first=!street;street??=createStreet(search,()=>switchView(false));street.light(data.settings.light||'real');street.crowd(data.settings.crowd);arrive||first?street.enter(current):street.resume()}
   catch(error){console.error(error);say('This game needs WebGL 2. Try the latest Chrome, Edge, Firefox or Safari.');return}
  }else{street.leave();walker.setLatLng(street.location()).addTo(map);map.setView(street.location(),17)}
  walking=on;document.body.classList.toggle('walking',on);$('#world').hidden=!on;$('#mode').textContent=on?'Map':'Walk 3D'
@@ -66,6 +66,7 @@ function switchView(on,arrive){
  render()
 }
 $('#mode').onclick=()=>switchView(!walking)
+$('#sound').onclick=()=>{const on=street?.sound();$('#sound').textContent=on?'Sound on':'Sound off';$('#sound').ariaPressed=!!on}
 function sail(i){
  if(moving)return
  walker.remove();moving=true;say('Sailing to '+ghats[i][0]+' Ghat…')

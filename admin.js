@@ -107,6 +107,7 @@ function settings(){
  const s=data.settings,num=k=>({type:'number',min:data.limits[k][0],max:data.limits[k][1]})
  const f={site_title:field('Site name',s.site_title),tagline:field('Tagline',s.tagline),support:field('Help contact',s.support,{},'Shown to players, for example a WhatsApp number.'),
   radius:field('Search radius (metres)',s.radius,num('radius'),'How near the exact spot counts as found.'),close_radius:field('“Very close” radius (metres)',s.close_radius,num('close_radius'),'0 turns this help off.'),wrong_wait:field('Wait after a wrong try (seconds)',s.wrong_wait,num('wrong_wait')),hint_penalty:field('Hint penalty (seconds)',s.hint_penalty,num('hint_penalty')),
+  crowd:field('Crowd size (%)',s.crowd,num('crowd'),'100 is normal, 200 is festival day, 0 is empty.'),
   announcement:field('Announcement on the home panel',s.announcement,{tag:'textarea',rows:2,className:'wide'}),rules:field('Rules',s.rules,{tag:'textarea',rows:5,className:'wide'})}
  const light=el('select',{},...[['real','Real time in Varanasi'],['morning','Sunrise'],['day','Day'],['evening','Evening aarti'],['night','Night']].map(([value,textContent])=>el('option',{value,textContent})));light.value=s.light
  app.oninput=()=>dirty=true

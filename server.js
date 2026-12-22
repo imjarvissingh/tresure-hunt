@@ -1,5 +1,6 @@
 // Weekly hunt server. Run: ADMIN_PASSWORD=... node server.js
 import http from 'node:http'
+import {isIPv6} from 'node:net'
 import fs from 'node:fs'
 import path from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
@@ -32,7 +33,7 @@ const DEFAULTS={
  site_title:'Kashi',tagline:'VARANASI / INDIA',announcement:'',
  rules:'Entry is free. One account per person, 18 or older. The first player to reach the treasure wins; hint penalties are added to finishing time. Prizes are paid after the organiser verifies the winner.',
  support:'',light:'real',
- radius:[6,2,30],close_radius:[40,0,150],wrong_wait:[20,3,600],hint_penalty:[180,0,3600]}
+ radius:[6,2,30],close_radius:[40,0,150],wrong_wait:[20,3,600],hint_penalty:[180,0,3600],crowd:[100,0,200]}
 const LIGHTS=['real','morning','day','evening','night']
 function settings(){
  const saved=Object.fromEntries(all('SELECT * FROM settings').map(r=>[r.key,r.value]))
@@ -61,10 +62,10 @@ function contact(v){
 
 // ponytail: in-memory limits, fine for one process; move to SQLite if you ever run several.
 const hits=new Map()
-function limit(key,max,ms,count=true){
+function limit(key,max,ms){
  const now=Date.now(),h=(hits.get(key)||[]).filter(t=>t>now-ms)
  need(h.length<max,'Too many attempts. Wait a few minutes and try again.',429)
- if(count){h.push(now);hits.set(key,h)}
+ h.push(now);hits.set(key,h)
 }
 setInterval(()=>{const old=Date.now()-3600e3;for(const [k,h] of hits)if(h.at(-1)<old)hits.delete(k)
  run('DELETE FROM sessions WHERE expires<?',Date.now())},600e3).unref()
@@ -215,11 +216,17 @@ function login(res,id,name='kashi',days=30){
 }
 const session=(req,name)=>{const t=cookie(req,name);return t&&one('SELECT * FROM sessions WHERE token=? AND expires>?',hash(t),Date.now())}
 // Behind a proxy, name the header it sets (for example cf-connecting-ip). Only do this if the port is not public.
+// One IPv6 customer owns a whole /64, so the first four groups count as one address.
+export function sameHome(ip){
+ if(!isIPv6(ip)||ip.includes('.'))return ip
+ const [a,b]=new URL('http://['+ip.split('%')[0]+']').hostname.slice(1,-1).split('::'),left=a?a.split(':'):[],right=b?b.split(':'):[]
+ return [...left,...Array(8-left.length-right.length).fill('0'),...right].slice(0,4).join(':')
+}
 let warned=false
 function ipOf(req){
  const name=process.env.IP_HEADER?.toLowerCase()
  if(!name&&!warned&&(req.headers['x-forwarded-for']||req.headers['cf-connecting-ip'])){warned=true;console.warn('Behind a proxy without IP_HEADER: all players share one login limit. See README.')}
- return name&&req.headers[name]||req.socket.remoteAddress
+ return sameHome(String(name&&req.headers[name]||req.socket.remoteAddress))
 }
 async function body(req){
  need((req.headers['content-type']||'').startsWith('application/json'),'Send JSON.',415)
@@ -249,10 +256,11 @@ async function api(req,res,parts){
  }
  if(a==='login'){
   const who=contact(data.contact);limit('login'+ip,30,900e3)
-  // Only failures count, mostly per address, so a stranger cannot easily lock a player out of their account.
-  const tries=[['fail'+who+' '+ip,10,900e3],['fail'+who,200,900e3]];for(const t of tries)limit(...t,false)
+  // Every try is counted before the slow password check, then given back on success, so parallel tries cannot slip through.
+  // Only failures stay counted, mostly per address, so a stranger cannot easily lock a player out of their account.
+  const tries=[['fail'+who+' '+ip,10,900e3],['fail'+who,100,900e3]];for(const t of tries)limit(...t)
   const u=one('SELECT * FROM users WHERE contact=?',who),ok=await opens(String(data.password||'').trim(),u?.pass||DUMMY)
-  if(!u||!ok){for(const t of tries)limit(...t);throw new Bad('Wrong mobile/email or password.',401)}
+  need(u&&ok,'Wrong mobile/email or password.',401);for(const [k] of tries)hits.get(k)?.pop()
   need(!u.blocked,'This account is blocked.',403);login(res,u.id);return {}
  }
  if(a==='logout'){if(sid)run('DELETE FROM sessions WHERE token=?',sid.token);setCookie(res,'kashi','',0);return {}}

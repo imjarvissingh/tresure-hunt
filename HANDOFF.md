@@ -13,14 +13,16 @@ The owner asked for paid entry with cash prizes. This was not built. Section 2(g
 ## History
 
 1. `75d10c0`: single-player game. Five fixed seals, nine ghats, answers in the browser, progress in localStorage, single-file `Kashi.html`.
-2. Branch `weekly-hunt`: server, accounts, dashboard, 59 named ghats, 27 landmarks, live Varanasi daylight. The single-file build and the Python playtest were removed because hunts now need the server.
+2. Branch `weekly-hunt`, merged into `main` on 22 December 2026: server, accounts, dashboard, 59 named ghats, 27 landmarks, live Varanasi daylight. The single-file build and the Python playtest were removed because hunts now need the server.
+3. Living city: about 4,200 shopfronts, a moving crowd, traffic, animals, boats, wires, water tanks and sound. Login limits now count parallel tries and treat one IPv6 /64 as one address.
 
 ## How it fits together
 
 - `server.js`: HTTP, SQLite and all judging. No packages beyond Node 24.
 - `geo.js`: coordinates, collisions and `reachable()`. Used by the game and the server, which refuses a hiding place nobody can walk to.
-- `street.js` 3D engine, `scenery.js` temples and people, `map.js` 2D map, `main.js` player screens, `admin.js` dashboard.
+- `street.js` 3D engine, `scenery.js` temples, parasols and the aarti, `stores.js` shopfronts and wires, `crowd.js` everything that moves, `sound.js` generated sound, `map.js` 2D map, `main.js` player screens, `admin.js` dashboard.
 - `practice.js`: the public practice hunt, created only on an empty database.
+- `shops.json`: shop type, name, position and facing, written by `scripts/shops.mjs`. `name` is 0 for a stall that is not a real business.
 - `city.json`, `landmarks.json`: map data. Units are metres east and south of 83° E, 25.3° N.
 
 ## Rules to keep
@@ -30,7 +32,17 @@ The owner asked for paid entry with cash prizes. This was not built. Section 2(g
 - Everyone races the same clock: finishing time plus hint penalties. Clue count is frozen once play starts.
 - Prizes are paid by hand after the organiser confirms results. The dashboard only records the payment.
 
+## Crowd and shops
+
+- 389 shopfronts stand for places mapped in OpenStreetMap, moved to the nearest wall. The other 3,820 are generic stalls placed by market area. Never give a generic stall an invented business name.
+- Crowd size follows the Varanasi clock (`dayFactor`) and the place (`buzz`), times the dashboard's “Crowd size (%)”. Phones draw 55% of it.
+- Each kind of person or vehicle is one instanced mesh; limbs swing in the vertex shader. Add a kind in `MODELS`, not as separate objects.
+- Shops open 6:30 to 22:30 in live light.
+
 ## Known limits
+
+- The crowd is decoration: nobody blocks the player or speaks. Under 1% of walking positions cut through a wall.
+- Crowd timing and market goods come from travel articles and judgement, not a survey. Shops missing from OpenStreetMap are missing here.
 
 - Mobile numbers and emails are not verified, so one person can open several accounts. Check identity before paying.
 - The server trusts the position a browser reports. Wrong tries force a wait that grows with repeated misses, and the dashboard shows every try, but a modified browser can jump around the map.

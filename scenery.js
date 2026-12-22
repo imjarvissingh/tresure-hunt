@@ -42,15 +42,12 @@ function instances(scene,geometry,items,material=lambert(0xffffff)){
 }
 export function addLife(scene,water){
  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,pick=a=>a[Math.floor(rnd()*a.length)]
- const people=[],shades=[],diyas=[]
+ const shades=[],diyas=[]
  for(let z=-1860;z<1365;z+=4.2){
   const edge=bank(z)
-  if(rnd()<.62){const x=edge-1.5-rnd()*15;people.push({x,z:z+rnd()*3,y:elevation(x,z),turn:rnd()*6.3,s:.88+rnd()*.16,color:pick([0xe8612c,0xf4efe4,0xf2b632,0xb8324a,0x2f7f7a,0x4d5fa8,0xf7dcc0,0xd9478a])})}
   if(rnd()<.2)shades.push({x:edge-11.6-rnd()*1.5,y:0,z,turn:rnd()*6,color:pick([0xd9a05b,0xc98546,0xe6bd7f,0xb5532f])})
   for(let k=0;k<3;k++)diyas.push(edge+2+rnd()*rnd()*60,water+.12,z+rnd()*4)
  }
- instances(scene,new T.LatheGeometry([[.23,0],[.2,.45],[.15,.85],[.21,1.2],[.18,1.32],[.06,1.4]].map(p=>new T.Vector2(...p)),9),people)
- instances(scene,new T.SphereGeometry(.14,8,6).translate(0,1.5,0),people.map(p=>({...p,color:pick([0x7b4b30,0x5d3823,0x936040])})))
  instances(scene,new T.ConeGeometry(1.7,.55,14,1,true).translate(0,2.35,0),shades,new T.MeshLambertMaterial({color:0xffffff,side:T.DoubleSide}))
  instances(scene,new T.CylinderGeometry(.04,.04,2.4,5).translate(0,1.2,0),shades.map(s=>({...s,color:0x7a5230})))
  instances(scene,new T.BoxGeometry(1.9,.32,1.5).translate(0,.3,0),shades.map(s=>({...s,color:0x9a6a3e})))

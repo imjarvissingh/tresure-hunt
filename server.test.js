@@ -37,7 +37,8 @@ test('accounts',async()=>{
  assert.equal((await signup(ravi,'Ravi','ravi@example.com')).status,200);assert.equal((await client()('login',{contact:'9876543210',password:SECRET})).status,401)
 })
 test('failed logins lock out the attacker, not the player',async()=>{
- const attacker=client();for(let i=0;i<10;i++)assert.equal((await attacker('login',{contact:'ravi@example.com',password:SECRET})).status,401)
+ const attacker=client(),codes=(await Promise.all(Array.from({length:14},()=>attacker('login',{contact:'ravi@example.com',password:SECRET})))).map(r=>r.status)
+ assert.equal(codes.filter(c=>c===401).length,10);assert.equal(codes.filter(c=>c===429).length,4)
  assert.equal((await attacker('login',{contact:'ravi@example.com',password:PIN})).status,429)
  process.env.IP_HEADER='x-test-ip';const r=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json','x-test-ip':'10.0.0.2'},body:JSON.stringify({contact:'ravi@example.com',password:PIN})})
  delete process.env.IP_HEADER;assert.equal(r.status,200)
@@ -79,3 +80,9 @@ test('results and payout',async()=>{
 })
 test('files outside dist are not served',async()=>{for(const p of ['/..%2fserver.js','/%2e%2e/data/hunt.db','/server.js'])assert.equal((await fetch(base+p)).status,404)})
 test.after(()=>{server.close();server.closeAllConnections();fs.rmSync(dir,{recursive:true})})
+test('one IPv6 home counts as one address',async()=>{
+ const {sameHome}=await import('./server.js')
+ assert.equal(sameHome('2001:db8:1:2:aaaa::1'),sameHome('2001:db8:1:2:bbbb:c:d:e'))
+ assert.notEqual(sameHome('2001:db8:1:2::1'),sameHome('2001:db8:1:3::1'))
+ assert.equal(sameHome('::1'),'0:0:0:0');assert.equal(sameHome('::ffff:1.2.3.4'),'::ffff:1.2.3.4');assert.equal(sameHome('a:b, junk'),'a:b, junk')
+})

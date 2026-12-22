@@ -39,7 +39,7 @@ h1{font-size:25px;margin:4px 0}#note{margin:8px 0}
 #world,#world canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #world{z-index:450;user-select:none}
 #world canvas{cursor:grab}
-.walking nav,.walking #layer,.walking #map{visibility:hidden}
+.walking nav,.walking #layer,body:not(.walking) #sound,.walking #map{visibility:hidden}
 #mode,#collect{background:#ffce79;color:#153535}
 #pad,#collect,aside{position:absolute}
 #pad{bottom:55px;right:35px;width:114px;height:114px;display:grid;place-items:center;border-radius:50%;border:2px solid #ffffff99;background:#092d3055;touch-action:none}
@@ -64,7 +64,7 @@ aside{right:0;bottom:0;color:#fff;font-size:10px;background:#123a;padding:2px 6p
 #pad{right:14px;left:auto;bottom:25px}
 #collect{left:12px;right:auto;bottom:26px}
 }
-[hidden]{display:none!important}
+[hidden],.walking #layer,body:not(.walking) #sound{display:none!important}
 .tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 section{max-height:calc(100vh - 150px);overflow:auto}
 section .row{gap:8px}
