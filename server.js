@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,title TEXT NOT NULL,story TEXT NOT NULL,starts INTEGER NOT NULL,ends INTEGER NOT NULL,prizes TEXT NOT NULL,prize_note TEXT NOT NULL,sponsor TEXT NOT NULL,sponsor_url TEXT NOT NULL,max_players INTEGER NOT NULL,ending TEXT NOT NULL,status TEXT NOT NULL,confirmed INTEGER);
 CREATE TABLE IF NOT EXISTS stages(event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,pos INTEGER NOT NULL,title TEXT NOT NULL,clue TEXT NOT NULL,x REAL NOT NULL,z REAL NOT NULL,found TEXT NOT NULL,riddle TEXT NOT NULL,answer TEXT NOT NULL,hints TEXT NOT NULL,PRIMARY KEY(event_id,pos));
 CREATE TABLE IF NOT EXISTS entries(event_id INTEGER NOT NULL REFERENCES events(id),user_id INTEGER NOT NULL REFERENCES users(id),joined INTEGER NOT NULL,stage INTEGER NOT NULL DEFAULT 0,at_spot INTEGER NOT NULL DEFAULT 0,hints INTEGER NOT NULL DEFAULT 0,penalty INTEGER NOT NULL DEFAULT 0,wrong INTEGER NOT NULL DEFAULT 0,next_try INTEGER NOT NULL DEFAULT 0,progress INTEGER,finished INTEGER,dq TEXT,paid INTEGER,paid_note TEXT,PRIMARY KEY(event_id,user_id));
-CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY,event_id INTEGER,user_id INTEGER,at INTEGER NOT NULL,kind TEXT NOT NULL,stage INTEGER,x REAL,z REAL,detail TEXT);`)
+CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY,event_id INTEGER,user_id INTEGER,at INTEGER NOT NULL,kind TEXT NOT NULL,stage INTEGER,x REAL,z REAL,detail TEXT);
+CREATE INDEX IF NOT EXISTS log_entry ON log(event_id,user_id,stage);`)
 const q=sql=>db.prepare(sql)
 const all=(sql,...a)=>q(sql).all(...a),one=(sql,...a)=>q(sql).get(...a),run=(sql,...a)=>q(sql).run(...a)
 function tx(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
@@ -60,10 +61,10 @@ function contact(v){
 
 // ponytail: in-memory limits, fine for one process; move to SQLite if you ever run several.
 const hits=new Map()
-function limit(key,max,ms){
+function limit(key,max,ms,count=true){
  const now=Date.now(),h=(hits.get(key)||[]).filter(t=>t>now-ms)
  need(h.length<max,'Too many attempts. Wait a few minutes and try again.',429)
- h.push(now);hits.set(key,h)
+ if(count){h.push(now);hits.set(key,h)}
 }
 setInterval(()=>{const old=Date.now()-3600e3;for(const [k,h] of hits)if(h.at(-1)<old)hits.delete(k)
  run('DELETE FROM sessions WHERE expires<?',Date.now())},600e3).unref()
@@ -111,7 +112,9 @@ function advance(e,n,user){
  return last?'treasure':'next'
 }
 function wrong(e,n,user,kind,x,z,detail){
- run('UPDATE entries SET wrong=wrong+1,next_try=? WHERE event_id=? AND user_id=?',Date.now()+settings().wrong_wait*1000,e.id,user.id)
+ // The wait grows after every five misses on the same clue, up to ten times, so sweeping the map does not pay.
+ const misses=one("SELECT count(*) c FROM log WHERE event_id=? AND user_id=? AND stage=? AND kind LIKE 'wrong%'",e.id,user.id,n.stage).c
+ run('UPDATE entries SET wrong=wrong+1,next_try=? WHERE event_id=? AND user_id=?',Date.now()+settings().wrong_wait*1000*Math.min(10,1+Math.floor(misses/5)),e.id,user.id)
  note(e.id,user.id,kind,n.stage,x,z,detail)
 }
 const ready=n=>need(Date.now()>=n.next_try,'Wait '+Math.ceil((n.next_try-Date.now())/1000)+' seconds before trying again.',429)
@@ -212,7 +215,12 @@ function login(res,id,name='kashi',days=30){
 }
 const session=(req,name)=>{const t=cookie(req,name);return t&&one('SELECT * FROM sessions WHERE token=? AND expires>?',hash(t),Date.now())}
 // Behind a proxy, name the header it sets (for example cf-connecting-ip). Only do this if the port is not public.
-const ipOf=req=>process.env.IP_HEADER&&req.headers[process.env.IP_HEADER.toLowerCase()]||req.socket.remoteAddress
+let warned=false
+function ipOf(req){
+ const name=process.env.IP_HEADER?.toLowerCase()
+ if(!name&&!warned&&(req.headers['x-forwarded-for']||req.headers['cf-connecting-ip'])){warned=true;console.warn('Behind a proxy without IP_HEADER: all players share one login limit. See README.')}
+ return name&&req.headers[name]||req.socket.remoteAddress
+}
 async function body(req){
  need((req.headers['content-type']||'').startsWith('application/json'),'Send JSON.',415)
  let s='';req.setEncoding('utf8');for await(const c of req){s+=c;need(s.length<400000,'Too large.',413)}
@@ -240,9 +248,12 @@ async function api(req,res,parts){
   login(res,run('INSERT INTO users(name,contact,pass,created) VALUES(?,?,?,?)',name,who,pass,Date.now()).lastInsertRowid);return {}
  }
  if(a==='login'){
-  const who=contact(data.contact);limit('login'+ip,30,900e3);limit('login'+who,10,900e3)
+  const who=contact(data.contact);limit('login'+ip,30,900e3)
+  // Only failures count, mostly per address, so a stranger cannot easily lock a player out of their account.
+  const tries=[['fail'+who+' '+ip,10,900e3],['fail'+who,200,900e3]];for(const t of tries)limit(...t,false)
   const u=one('SELECT * FROM users WHERE contact=?',who),ok=await opens(String(data.password||'').trim(),u?.pass||DUMMY)
-  need(u&&ok,'Wrong mobile/email or password.',401);need(!u.blocked,'This account is blocked.',403);login(res,u.id);return {}
+  if(!u||!ok){for(const t of tries)limit(...t);throw new Bad('Wrong mobile/email or password.',401)}
+  need(!u.blocked,'This account is blocked.',403);login(res,u.id);return {}
  }
  if(a==='logout'){if(sid)run('DELETE FROM sessions WHERE token=?',sid.token);setCookie(res,'kashi','',0);return {}}
  if(a==='events'&&Object.hasOwn(play,c)){if(user)limit('play'+user.id,120,60e3);return {...tx(()=>play[c](b,user,data)),state:state(user)}}

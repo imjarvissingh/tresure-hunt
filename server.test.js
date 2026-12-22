@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
+import {DatabaseSync} from 'node:sqlite'
 import {practice} from './practice.js'
 const SECRET=randomUUID(),PIN=randomUUID()
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'kashi-'))
@@ -35,6 +36,12 @@ test('accounts',async()=>{
  assert.equal((await signup(asha,'Asha','+91 98765 43210')).status,200);assert.equal((await signup(client(),'Copy','09876543210')).status,400)
  assert.equal((await signup(ravi,'Ravi','ravi@example.com')).status,200);assert.equal((await client()('login',{contact:'9876543210',password:SECRET})).status,401)
 })
+test('failed logins lock out the attacker, not the player',async()=>{
+ const attacker=client();for(let i=0;i<10;i++)assert.equal((await attacker('login',{contact:'ravi@example.com',password:SECRET})).status,401)
+ assert.equal((await attacker('login',{contact:'ravi@example.com',password:PIN})).status,429)
+ process.env.IP_HEADER='x-test-ip';const r=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json','x-test-ip':'10.0.0.2'},body:JSON.stringify({contact:'ravi@example.com',password:PIN})})
+ delete process.env.IP_HEADER;assert.equal(r.status,200)
+})
 const view=async c=>(await c('state')).events.find(e=>e.id===id)
 const go=(c,verb,b={})=>c('events/'+id+'/'+verb,b)
 test('nothing leaks before the start',async()=>{
@@ -54,6 +61,11 @@ test('playing',async()=>{
  assert.equal(r.result,'treasure');assert.equal((await view(ravi)).me.rank,1);assert.equal((await go(ravi,'search',{x:1,z:1})).status,400)
  await new Promise(r=>setTimeout(r,3100))
  await go(asha,'hint');assert.equal((await view(asha)).me.penalty,100);assert.equal((await view(asha)).me.hints.length,1)
+})
+test('repeated misses wait longer',async()=>{
+ const db=new DatabaseSync(process.env.DB),me=db.prepare("SELECT id FROM users WHERE name='Asha'").get().id;let wait
+ for(let i=0;i<6;i++){db.prepare('UPDATE entries SET next_try=0 WHERE user_id=?').run(me);wait=(await go(asha,'search',{x:20,z:0})).state.events.find(e=>e.id===id).me.wait}
+ db.close();assert.ok(wait>3000&&wait<=6000,'waited '+wait)
 })
 test('clue count is frozen once play starts',async()=>assert.match((await admin('admin/event',{...P,id,stages:P.stages.slice(1)})).error,/cannot be added/))
 test('results and payout',async()=>{

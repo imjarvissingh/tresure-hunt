@@ -33,7 +33,7 @@ The owner asked for paid entry with cash prizes. This was not built. Section 2(g
 ## Known limits
 
 - Mobile numbers and emails are not verified, so one person can open several accounts. Check identity before paying.
-- The server trusts the position a browser reports. Wrong tries force a wait, and the dashboard shows every try, but a modified browser can jump around the map.
+- The server trusts the position a browser reports. Wrong tries force a wait that grows with repeated misses, and the dashboard shows every try, but a modified browser can jump around the map.
 - Building heights, façades and temple shapes are simplified. Real phones have not been tested, only a phone-sized Chrome window.
 - Rate limits are held in memory: run one server process.
 - Check Esri’s imagery terms before a public launch.
