@@ -1,6 +1,6 @@
 # Kashi • Weekly treasure hunt
 
-A treasure hunt in a walkable 3D Varanasi, from Assi to Panchganga. The organiser publishes a hunt from a dashboard; players join free, follow a trail of clues from place to place, and the first to reach the treasure wins the prize. The [project folder](https://drive.google.com/drive/folders/1QoryvAinL6Z8dYMdRLyenxx6Pgfn5_C7) holds the guides. Read [HANDOFF.md](HANDOFF.md) before changing anything.
+A treasure hunt in a walkable 3D Varanasi, from Assi to Panchganga. The organiser publishes a hunt from a dashboard; players join free, follow a trail of clues from place to place, and the first to reach the treasure wins the prize. Read [HANDOFF.md](HANDOFF.md) before changing anything.
 
 ## Run
 
